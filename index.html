@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#1f7a6f">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>倒車入格</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;height:100dvh;background:#1c3d38;overflow:hidden;
+    font-family:"PingFang TC","Noto Sans CJK TC","Noto Sans CJK","Noto Sans TC","Microsoft JhengHei",sans-serif;
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+    -webkit-tap-highlight-color:transparent;overscroll-behavior:none;position:fixed;inset:0;color:#f4efe6;}
+  #wrap{position:fixed;inset:0;background:#1c3d38;}
+  canvas{display:block;width:100%;height:100%;touch-action:none;background:#1c3d38;}
+  button{font-family:inherit;touch-action:manipulation;color:inherit;}
+  #hud{position:fixed;left:0;right:0;top:0;z-index:5;pointer-events:none;
+    padding:calc(8px + env(safe-area-inset-top,0px)) 12px 0;
+    display:flex;justify-content:space-between;gap:8px;}
+  #hud .meta{background:rgba(244,239,230,.94);border:1px solid rgba(43,36,28,.08);
+    border-radius:16px;padding:7px 13px;color:#2b241c;max-width:70%;
+    box-shadow:0 1px 0 rgba(255,255,255,.55) inset,0 2px 8px rgba(20,30,28,.18);}
+  #hud .title{font-weight:700;font-size:15px;}
+  #hud .sub{font-size:12px;color:#5a4e40;margin-top:2px;}
+  .hudBtns{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));
+    right:calc(12px + env(safe-area-inset-right,0px));z-index:8;display:flex;gap:8px;}
+  #btnMute,#btnPause{border:1px solid rgba(43,36,28,.08);border-radius:16px;padding:8px 12px;font-size:14px;
+    background:rgba(244,239,230,.94);color:#2b241c;}
+  #btnPause[hidden]{display:none;}
+  #stickZone{position:fixed;left:0;right:0;bottom:0;z-index:6;display:none;
+    height:calc(168px + env(safe-area-inset-bottom,0px));
+    padding-bottom:env(safe-area-inset-bottom,0px);
+    background:linear-gradient(to top, rgba(12,28,26,.72), rgba(12,28,26,0));
+    touch-action:none;}
+  #stickZone.on{display:block;}
+  #stickBase{position:absolute;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));
+    width:132px;height:132px;margin-left:-66px;border-radius:50%;
+    background:rgba(244,239,230,.16);border:2px solid rgba(244,239,230,.35);}
+  #stickKnob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;
+    border-radius:50%;background:#f4efe6;box-shadow:0 2px 8px rgba(0,0,0,.25);}
+  #hintBar{position:fixed;left:12px;right:12px;bottom:calc(180px + env(safe-area-inset-bottom,0px));
+    z-index:6;text-align:center;pointer-events:none;display:none;}
+  #hintBar.on{display:block;}
+  #hintBar span{display:inline-block;background:rgba(20,28,26,.78);color:#f4efe6;
+    border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.4;}
+  #count{position:fixed;inset:0;z-index:9;display:none;align-items:center;justify-content:center;
+    font-size:88px;font-weight:800;color:#f4efe6;text-shadow:0 4px 18px rgba(0,0,0,.35);pointer-events:none;}
+  #count.on{display:flex;}
+  #sheet{position:fixed;inset:0;z-index:10;display:none;align-items:flex-end;justify-content:center;
+    background:rgba(8,16,15,.45);}
+  #sheet.on{display:flex;}
+  #sheet .card{width:min(420px,100%);background:#f4efe6;color:#2b241c;border-radius:24px 24px 0 0;
+    padding:22px 20px calc(20px + env(safe-area-inset-bottom,0px));}
+  #sheet h2{margin:0 0 6px;font-size:22px;}
+  #sheet p{margin:0 0 14px;font-size:14px;color:#5a4e40;line-height:1.5;}
+  #sheet .stars{font-size:26px;letter-spacing:4px;margin:0 0 14px;color:#c45c36;}
+  #sheet .row{display:flex;gap:10px;}
+  #sheet button{flex:1;border:0;border-radius:16px;padding:14px 10px;font-size:16px;font-weight:700;}
+  #sheet .pri{background:#1f7a6f;color:#f4efe6;}
+  #sheet .sec{background:#e6ddd0;color:#2b241c;}
+  #menu{position:fixed;inset:0;z-index:8;overflow:auto;background:#1c3d38;color:#f4efe6;
+    padding:calc(18px + env(safe-area-inset-top,0px)) 16px calc(24px + env(safe-area-inset-bottom,0px));}
+  #menu[hidden]{display:none;}
+  #menu h1{margin:8px 0 4px;font-size:28px;}
+  #menu .lead{margin:0 0 16px;color:#c9d8d4;font-size:14px;line-height:1.5;}
+  #levels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
+  #levels button{border:0;border-radius:16px;padding:14px 8px;background:#f4efe6;color:#2b241c;text-align:left;}
+  #levels button[disabled]{opacity:.45;}
+  #levels button .n{font-weight:800;font-size:16px;}
+  #levels button .s{display:block;font-size:12px;color:#5a4e40;margin-top:4px;}
+  #legal{margin-top:22px;font-size:11px;color:#9bb0ab;line-height:1.5;}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c"></canvas></div>
+<div id="hud" hidden>
+  <div class="meta">
+    <div class="title" id="hudTitle">倒車入格</div>
+    <div class="sub" id="hudSub">準備</div>
+  </div>
+</div>
+<div class="hudBtns">
+  <button id="btnMute" type="button" aria-pressed="true">聲音 開</button>
+  <button id="btnPause" type="button" hidden>暫停</button>
+</div>
+<div id="hintBar"><span id="hint"> </span></div>
+<div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
+<div id="count">3</div>
+<div id="sheet">
+  <div class="card">
+    <h2 id="resTitle">結果</h2>
+    <div class="stars" id="resStars"></div>
+    <p id="resBody"></p>
+    <div class="row">
+      <button class="sec" id="btnRetry" type="button">再停一次</button>
+      <button class="pri" id="btnNext" type="button">下一關</button>
+    </div>
+    <div class="row" style="margin-top:10px;">
+      <button class="sec" id="btnMenu" type="button">關卡選單</button>
+    </div>
+  </div>
+</div>
+<div id="menu">
+  <h1>倒車入格</h1>
+  <p class="lead">單指撥桿，前進、後退、轉彎。把車子完整停進格子裡，對齊、停穩就算過關。撞太重或逾時會失敗。每關大約半分鐘。</p>
+  <div id="levels"></div>
+  <p id="legal">玩咖 WANT CAR<br>聯絡：hanfourhuang@gmail.com<br>這是 GitHub Pages 示範，廣告預留但預設關閉。</p>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
