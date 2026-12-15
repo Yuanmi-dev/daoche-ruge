@@ -924,10 +924,17 @@
     items.sort(function (u, v) { return v.d - u.d; });
     items.forEach(function (it) { drawSolidCar(it.c, it.color, it.player, prism, poly, depthOf, cx, cy); });
     if (cockpit) {
-      ctx.beginPath(); ctx.moveTo(0, h * 0.93); ctx.quadraticCurveTo(w * 0.5, h * 0.71, w, h * 0.93); ctx.lineTo(w, h); ctx.lineTo(0, h);
+      // 引擎蓋壓低到撥桿圓盤下方（圓盤往上移，底邊約在畫面底部往上 76px），只在最底部留一條，不再蓋住撥桿
+      const base = document.getElementById("stickBase");
+      const br = base && el.stick && el.stick.classList.contains("on") ? base.getBoundingClientRect() : null;
+      const cr = canvas.getBoundingClientRect();
+      const hoodTop = br && br.height ? Math.min(h - 10, br.bottom - cr.top + 4) : h - 72;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, hoodTop, w, h - hoodTop); ctx.clip();
+      ctx.beginPath(); ctx.moveTo(0, hoodTop + (h - hoodTop) * 0.7); ctx.quadraticCurveTo(w * 0.5, hoodTop - (h - hoodTop) * 0.3, w, hoodTop + (h - hoodTop) * 0.7); ctx.lineTo(w, h); ctx.lineTo(0, h);
       ctx.fillStyle = "#e6a745"; ctx.fill();
-      ctx.fillStyle = "#253d40"; ctx.fillRect(0, h * 0.92, w, h * 0.08);
-      ctx.beginPath(); ctx.arc(w * 0.34, h * 1.09, h * 0.20, Math.PI, 2 * Math.PI); ctx.strokeStyle = "#26383c"; ctx.lineWidth = h * 0.032; ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = "#253d40"; ctx.fillRect(0, h - 8, w, 8);
     }
     if (lookBack) {
       ctx.fillStyle = "rgba(255,253,245,.88)";
