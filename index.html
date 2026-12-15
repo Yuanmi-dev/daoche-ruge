@@ -125,6 +125,14 @@
   #modes button[disabled]{cursor:default;opacity:.65;}
   #modes button.go{background:#f7e3ad;border-color:var(--gold);box-shadow:0 0 0 3px rgba(222,172,80,.3);}
   #legal{order:5;margin-top:22px;font-size:12px;color:var(--muted);line-height:1.5;}
+  #hud .sub{padding-right:140px;}
+  #btnView{pointer-events:auto;position:absolute;right:calc(12px + env(safe-area-inset-right,0px));top:calc(100% + 6px);border:1.5px solid var(--btn-line);border-radius:11px;padding:6px 12px;font-size:15px;min-height:44px;min-width:112px;background:var(--btn);color:var(--btn-ink);}
+  #btnView[hidden]{display:none;}
+  #btnView:active{filter:brightness(.88);}
+  #btnLook{pointer-events:auto;position:absolute;right:calc(12px + env(safe-area-inset-right,0px));top:calc(100% + 56px);border:1.5px solid var(--btn-line);border-radius:11px;padding:6px 12px;font-size:15px;min-height:44px;min-width:112px;background:var(--btn);color:var(--btn-ink);}
+  #btnLook[hidden]{display:none;}
+  #btnLook[aria-pressed="true"]{background:var(--gas,#f6c25e);border-color:#b8862c;}
+  #btnLook:active{filter:brightness(.88);}
 </style>
 </head>
 <body>
@@ -132,6 +140,8 @@
 <div id="hud" hidden>
   <div class="title" id="hudTitle">倒車入格</div>
   <div class="sub" id="hudSub">準備</div>
+  <button id="btnView" type="button" hidden>視角：俯視</button>
+  <button id="btnLook" type="button" hidden aria-pressed="false">看後方</button>
 </div>
 <div class="hudBtns">
   <button id="btnMute" type="button" aria-pressed="true">聲音 開</button>

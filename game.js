@@ -252,6 +252,8 @@
     hud: document.getElementById("hud"),
     hudTitle: document.getElementById("hudTitle"),
     hudSub: document.getElementById("hudSub"),
+    btnView: document.getElementById("btnView"),
+    btnLook: document.getElementById("btnLook"),
     hint: document.getElementById("hint"),
     hintBar: document.getElementById("hintBar"),
     stick: document.getElementById("stickZone"),
@@ -501,12 +503,13 @@
     tRun = 0; tHold = 0; bumps = 0; bumpCool = 0; result = null; stickX = 0; stickY = 0;
     botMode = !!opts.bot;
     botStyle = opts.driver || "skilled";
+    lookBack = false; if (el.btnLook) syncLook();
     st = "countdown";
     countN = CFG.COUNTDOWN_S;
     tCount = 0;
     el.menu.hidden = true;
     el.sheet.classList.remove("on");
-    el.hud.hidden = false;
+    el.hud.hidden = false; el.btnView.hidden = false; syncLook();
     el.hudTitle.textContent = title;
     el.hudSub.textContent = "準備";
     el.hint.textContent = level.hint;
@@ -811,7 +814,173 @@
     ctx.restore();
   }
 
+  // ---- 車後／駕駛座視角：和考照練習 street-camera 同一套平面透視（只換畫法，不碰物理與判定）----
+  // 鏡頭沿車頭方向往前看（和考照練習停車練習一致）；倒車時可按「看後方」暫時往後看。
+  const P3 = {
+    skyTop: "#83c7da", skyBottom: "#eff1ce",
+    carSide: "#efb74c", carBack: "#d9983f", carTop: "#ffcf70", carBottom: "#424e50",
+    glass: "#476972", tail: "#b84a3f", plate: "#fff3d1", head: "#fff8dd",
+    curbSide: "#cdbb9b", pillarSide: "#cdbb9b", pillarTop: "#e6d8bd"
+  };
+  let lookBack = false;
+  function shade(hex, k) {
+    const n = parseInt(hex.slice(1), 16), r = Math.round(((n >> 16) & 255) * k), g = Math.round(((n >> 8) & 255) * k), b = Math.round((n & 255) * k);
+    return "rgb(" + r + "," + g + "," + b + ")";
+  }
+  function drawPerspective(cockpit) {
+    const w = viewW, h = viewH;
+    const behind = cockpit ? -0.45 : 7.7, height = cockpit ? 1.1 : 2.75;
+    const lens = Math.min(w * 0.86, h * (cockpit ? 0.97 : 1.12)), horizon = h * (cockpit ? 0.47 : 0.34);
+    const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+    sky.addColorStop(0, P3.skyTop); sky.addColorStop(1, P3.skyBottom);
+    ctx.fillStyle = ART.ground; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, w, horizon);
+    ctx.fillStyle = ART.ground; ctx.fillRect(0, horizon, w, h - horizon);
+    const a = car.ang + (lookBack ? Math.PI : 0), fx = Math.cos(a), fy = Math.sin(a);
+    const cx = car.x - behind * fx, cy = car.y - behind * fy;
+    const NEAR = 0.5;
+    function cam(px, py, z) {
+      const dx = px - cx, dy = py - cy;
+      return [dx * fy - dy * fx, dx * fx + dy * fy, z || 0]; // [右, 深度, 高]：右手邊 = 畫面右
+    }
+    function proj(c) { return [w / 2 + lens * c[0] / c[1], horizon + lens * (height - c[2]) / c[1]]; }
+    function poly(pts, color) {
+      const vs = pts.map(function (p) { return cam(p[0], p[1], p[2]); });
+      const out = [];
+      for (let i = 0; i < vs.length; i++) {
+        const p = vs[i], q = vs[(i + 1) % vs.length];
+        if (p[1] >= NEAR) out.push(p);
+        if ((p[1] >= NEAR) !== (q[1] >= NEAR)) {
+          const k = (NEAR - p[1]) / (q[1] - p[1]);
+          out.push([p[0] + (q[0] - p[0]) * k, NEAR, p[2] + (q[2] - p[2]) * k]);
+        }
+      }
+      if (out.length < 3) return;
+      ctx.beginPath();
+      out.forEach(function (c, i) { const s = proj(c); if (i === 0) ctx.moveTo(s[0], s[1]); else ctx.lineTo(s[0], s[1]); });
+      ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+    }
+    function depthOf(px, py) { return (px - cx) * fx + (py - cy) * fy; }
+    // 地面多邊形（z=0）
+    function ground(corners, color) { poly(corners.map(function (p) { return [p.x, p.y, 0]; }), color); }
+    // 直立長方體：底面四角 corners（逆時針或順時針皆可），高度 z0..z1
+    function prism(corners, z0, z1, cols) {
+      poly(corners.map(function (p) { return [p.x, p.y, z1]; }), cols.top);
+      const faces = [];
+      for (let i = 0; i < corners.length; i++) {
+        const p = corners[i], q = corners[(i + 1) % corners.length];
+        const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+        // 外側法線：取離多邊形中心較遠的一側
+        faces.push({ d: depthOf(mx, my), f: [p, q] });
+      }
+      const ccx = corners.reduce(function (s, p) { return s + p.x; }, 0) / corners.length;
+      const ccy = corners.reduce(function (s, p) { return s + p.y; }, 0) / corners.length;
+      faces.sort(function (u, v) { return v.d - u.d; });
+      faces.forEach(function (fc) {
+        const p = fc.f[0], q = fc.f[1];
+        // 只畫面朝鏡頭的邊：邊的外側方向與「邊中點→鏡頭」同向
+        let nx = q.y - p.y, ny = -(q.x - p.x);
+        const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+        if ((mx - ccx) * nx + (my - ccy) * ny < 0) { nx = -nx; ny = -ny; }
+        if ((cx - mx) * nx + (cy - my) * ny <= 0) return;
+        poly([[p.x, p.y, z0], [q.x, q.y, z0], [q.x, q.y, z1], [p.x, p.y, z1]], cols.side);
+      });
+    }
+    const Wd = level.world;
+    const curb = 0.4;
+    // 外圍路緣（有一點高度）、停車區路面
+    prism([{ x: -curb, y: -curb }, { x: Wd.w + curb, y: -curb }, { x: Wd.w + curb, y: Wd.h + curb }, { x: -curb, y: Wd.h + curb }], 0, 0.18, { top: ART.curb, side: P3.curbSide });
+    ground([{ x: 0, y: 0 }, { x: Wd.w, y: 0 }, { x: Wd.w, y: Wd.h }, { x: 0, y: Wd.h }], ART.road);
+    // 柱子
+    level.walls.forEach(function (wl) {
+      const outer = (wl.w >= Wd.w - 0.01 && wl.h <= 0.5) || (wl.h >= Wd.h - 0.01 && wl.w <= 0.5);
+      if (outer) return;
+      prism(aabbCorners(wl), 0, 1.3, { top: P3.pillarTop, side: ART.pillar });
+    });
+    // 目標格
+    const stall = level.stall, sc = obbCorners({ x: stall.x, y: stall.y, w: stall.w, l: stall.h, ang: stall.ang });
+    ground(sc, ART.bay);
+    const sa = stall.ang, ex = [Math.cos(sa), Math.sin(sa)], ey = [-Math.sin(sa), Math.cos(sa)];
+    const hw = stall.w / 2, hl = stall.h / 2;
+    function stallPt(u, v) { return [stall.x + ex[0] * u + ey[0] * v, stall.y + ex[1] * u + ey[1] * v]; }
+    function dashLine(p, q, width) {
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.round(len / 0.62));
+      const ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len, nx = -uy * width / 2, ny = ux * width / 2;
+      for (let i = 0; i < n; i++) {
+        const s0 = len * i / n, s1 = s0 + len / n * 0.62;
+        const a0 = [p[0] + ux * s0, p[1] + uy * s0], a1 = [p[0] + ux * s1, p[1] + uy * s1];
+        poly([[a0[0] + nx, a0[1] + ny], [a1[0] + nx, a1[1] + ny], [a1[0] - nx, a1[1] - ny], [a0[0] - nx, a0[1] - ny]], ART.target);
+      }
+    }
+    dashLine(stallPt(-hw, -hl), stallPt(hw, -hl), 0.14);
+    dashLine(stallPt(hw, -hl), stallPt(hw, hl), 0.14);
+    dashLine(stallPt(hw, hl), stallPt(-hw, hl), 0.14);
+    dashLine(stallPt(-hw, hl), stallPt(-hw, -hl), 0.14);
+    // 車子：由遠到近
+    const items = (level.parked || []).map(function (p) {
+      return { d: depthOf(p.x, p.y), c: { x: p.x, y: p.y, ang: p.ang, l: p.l || 3.5, w: p.w || 1.7 }, color: PARKED_TONE[p.color] || "#7f95a3", player: false };
+    });
+    if (!cockpit) items.push({ d: depthOf(car.x, car.y), c: car, color: ART.car, player: true });
+    items.sort(function (u, v) { return v.d - u.d; });
+    items.forEach(function (it) { drawSolidCar(it.c, it.color, it.player, prism, poly, depthOf, cx, cy); });
+    if (cockpit) {
+      ctx.beginPath(); ctx.moveTo(0, h * 0.93); ctx.quadraticCurveTo(w * 0.5, h * 0.71, w, h * 0.93); ctx.lineTo(w, h); ctx.lineTo(0, h);
+      ctx.fillStyle = "#e6a745"; ctx.fill();
+      ctx.fillStyle = "#253d40"; ctx.fillRect(0, h * 0.92, w, h * 0.08);
+      ctx.beginPath(); ctx.arc(w * 0.34, h * 1.09, h * 0.20, Math.PI, 2 * Math.PI); ctx.strokeStyle = "#26383c"; ctx.lineWidth = h * 0.032; ctx.stroke();
+    }
+    if (lookBack) {
+      ctx.fillStyle = "rgba(255,253,245,.88)";
+      ctx.font = "bold 15px sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      const label = "◀ 後方 ▶";
+      ctx.fillStyle = "rgba(23,77,70,.82)";
+      roundRectPath(12, horizon - 34, 92, 28, 9); ctx.fill();
+      ctx.fillStyle = "#fff9e9"; ctx.fillText(label, 24, horizon - 20);
+    }
+  }
+  // 立體平面車：車身、車頂、前後玻璃、頭燈／尾燈；車頭朝 ang
+  function drawSolidCar(c, color, player, prism, poly, depthOf, cx, cy) {
+    const ca = Math.cos(c.ang), sa = Math.sin(c.ang), L = c.l, W = c.w;
+    function P(f, r) { return { x: c.x + f * ca - r * sa, y: c.y + f * sa + r * ca }; }
+    const hl = L / 2, hw = W / 2;
+    const body = [P(-hl, -hw), P(hl, -hw), P(hl, hw), P(-hl, hw)];
+    const side = player ? P3.carSide : color, top = player ? P3.carTop : shade(color, 1.05);
+    prism(body, 0.12, 0.72, { top: side, side: side });
+    const cabin = [P(-L * 0.30, -hw * 0.84), P(L * 0.26, -hw * 0.84), P(L * 0.26, hw * 0.84), P(-L * 0.30, hw * 0.84)];
+    prism(cabin, 0.72, 1.3, { top: top, side: P3.glass });
+    // 車頭燈（前面）、尾燈（後面）：貼在車身前後面外側一點
+    function face(f, r0, r1, z0, z1, col) {
+      const p = P(f, r0), q = P(f, r1);
+      poly([[p.x, p.y, z0], [q.x, q.y, z0], [q.x, q.y, z1], [p.x, p.y, z1]], col);
+    }
+    const front = P(hl + 0.01, 0), rear = P(-hl - 0.01, 0);
+    if (depthOf(front.x, front.y) > 0.5 && ((cx - front.x) * ca + (cy - front.y) * sa) > 0) {
+      face(hl + 0.01, -hw * 0.86, -hw * 0.46, 0.42, 0.6, P3.head);
+      face(hl + 0.01, hw * 0.46, hw * 0.86, 0.42, 0.6, P3.head);
+    }
+    if (depthOf(rear.x, rear.y) > 0.5 && -((cx - rear.x) * ca + (cy - rear.y) * sa) > 0) {
+      face(-hl - 0.01, -hw * 0.86, -hw * 0.46, 0.38, 0.58, P3.tail);
+      face(-hl - 0.01, hw * 0.46, hw * 0.86, 0.38, 0.58, P3.tail);
+      if (player) face(-hl - 0.012, -hw * 0.26, hw * 0.26, 0.3, 0.5, P3.plate);
+    }
+  }
+  // 視角：和考照練習停車練習一樣三段循環 俯視 → 車後 → 駕駛座（按 C 或按鈕），預設俯視，不存偏好
+  const VIEW_NAMES = ["俯視", "車後", "駕駛座"];
+  let view = 0;
+  function cycleView() {
+    view = (view + 1) % VIEW_NAMES.length;
+    lookBack = false;
+    el.btnView.textContent = "視角：" + VIEW_NAMES[view];
+    syncLook();
+  }
+  // 「看後方」只在車後／駕駛座視角出現：點一下（或按 R）切換，鏡頭轉 180° 看車尾方向；換視角或重開會回到往前看
+  function syncLook() {
+    if (!el.btnLook) return;
+    el.btnLook.hidden = el.hud.hidden || !view || st === "menu";
+    el.btnLook.setAttribute("aria-pressed", lookBack ? "true" : "false");
+  }
   function draw() {
+    if (view && car && st !== "menu") { drawPerspective(view === 2); return; }
     ctx.fillStyle = ART.ground;
     ctx.fillRect(0, 0, viewW, viewH);
     if (st === "menu" || !level) return;
@@ -882,6 +1051,15 @@
     if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "ArrowDown" || e.code === "KeyS") stickY = 0;
   });
 
+  el.btnView.onclick = function () { cycleView(); el.btnView.blur(); };
+  function toggleLook() { if (!view) return; lookBack = !lookBack; syncLook(); }
+  el.btnLook.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+  el.btnLook.addEventListener("click", function (e) { e.stopPropagation(); unlockAudio(); toggleLook(); el.btnLook.blur(); });
+  window.addEventListener("keydown", function (e) {
+    if (e.repeat || st === "menu" || el.hud.hidden) return;
+    if (e.code === "KeyC") cycleView();
+    if (e.code === "KeyR") toggleLook();
+  });
   el.btnMute.onclick = function () {
     store.muted = !store.muted; audio.muted = store.muted; saveStore();
     el.btnMute.textContent = store.muted ? "聲音 關" : "聲音 開";
@@ -892,7 +1070,7 @@
   el.btnMute.setAttribute("aria-pressed", store.muted ? "false" : "true");
   el.btnRetry.onclick = function () { sfx("click"); if (actRetry) actRetry(); else startLevel(level.id); };
   el.btnNext.onclick = function () { sfx("click"); if (actNext) actNext(); else if (level.id < LEVELS.length) startLevel(level.id + 1); };
-  el.btnMenu.onclick = function () { sfx("click"); st = "menu"; el.sheet.classList.remove("on"); el.hud.hidden = true; el.btnPause.hidden = true; el.menu.hidden = false; renderMenu(); };
+  el.btnMenu.onclick = function () { sfx("click"); st = "menu"; el.sheet.classList.remove("on"); el.hud.hidden = true; el.btnView.hidden = true; el.btnLook.hidden = true; el.btnPause.hidden = true; el.menu.hidden = false; renderMenu(); };
   el.btnPause.onclick = function () {
     if (st === "play") { st = "pause"; el.btnPause.textContent = "繼續"; }
     else if (st === "pause") { st = "play"; el.btnPause.textContent = "暫停"; lastTs = 0; }
@@ -929,7 +1107,7 @@
     }
     const out = { driver: driver, score: stageScore, ended: st === "result", reason: result && result.reason, lastStage: stageIdx };
     botMode = false; st = "menu";
-    el.sheet.classList.remove("on"); el.hud.hidden = true; el.btnPause.hidden = true; el.menu.hidden = false; el.stick.classList.remove("on");
+    el.sheet.classList.remove("on"); el.hud.hidden = true; el.btnView.hidden = true; el.btnLook.hidden = true; el.btnPause.hidden = true; el.menu.hidden = false; el.stick.classList.remove("on");
     renderMenu();
     return out;
   }
@@ -954,7 +1132,7 @@
     if (st !== "result") finishRun(false, "逾時");
     const out = Object.assign({ driver: botStyle }, result);
     botMode = saved.botMode; botStyle = saved.botStyle; st = "menu";
-    el.sheet.classList.remove("on"); el.hud.hidden = true; el.btnPause.hidden = true; el.menu.hidden = false;
+    el.sheet.classList.remove("on"); el.hud.hidden = true; el.btnView.hidden = true; el.btnLook.hidden = true; el.btnPause.hidden = true; el.menu.hidden = false;
     return out;
   }
   function beatAll(opts) {
@@ -970,7 +1148,7 @@
   }
   window.__DAOCHE__ = {
     CFG: CFG, LEVELS: LEVELS.map(function (L) { return { id: L.id, name: L.name, hint: L.hint, par3: L.par3, par2: L.par2, time: L.time }; }),
-    startLevel: startLevel, beginPlay: beginPlay, beatLevel: beatLevel, beatAll: beatAll,
+    setView: function (v) { view = v; lookBack = false; el.btnView.textContent = "視角：" + VIEW_NAMES[view]; syncLook(); }, setLookBack: function (b) { lookBack = !!b; syncLook(); }, startLevel: startLevel, beginPlay: beginPlay, beatLevel: beatLevel, beatAll: beatAll,
     startEndless: function (o) { startRun("endless", o); }, startDaily: function (o) { startRun("daily", o); },
     nextStage: function () { nextStage(); },
     beatRun: beatRun, genStage: genStage, setToday: function (x) { todayOverride = x || null; renderModes(); }, today: todayStr,
