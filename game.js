@@ -259,6 +259,9 @@
     count: document.getElementById("count"),
     sheet: document.getElementById("sheet"),
     menu: document.getElementById("menu"),
+    heroTitle: document.getElementById("heroTitle"),
+    heroText: document.getElementById("heroText"),
+    btnStart: document.getElementById("btnStart"),
     levels: document.getElementById("levels"),
     resTitle: document.getElementById("resTitle"),
     resStars: document.getElementById("resStars"),
@@ -308,6 +311,13 @@
   // ---- 無限／每日：一格一格往下停，越後面格子越窄、障礙越多 ----
   // 難度 d 由 0 升到 1：格子寬 3.2→2.35、起點偏移變大、格子角度變斜、兩側加車或柱子、每格時限 45→30 秒。
   const CAR_COLORS = ["#8a5a3a", "#5a6a3a", "#6a3a4a", "#3a5a7a", "#7a5a2a", "#4a6a5a", "#5a4a6a"];
+  // 停好的車改用低彩度顏色（只影響外觀，關卡資料與亂數不變）
+  const PARKED_TONE = {
+    "#8a5a3a": "#b08a6a", "#5a6a3a": "#8fa07a", "#6a3a4a": "#a9808c", "#3a5a7a": "#7f95ad",
+    "#7a5a2a": "#b39a6e", "#4a6a5a": "#7f9c90", "#5a4a6a": "#948aa8", "#5a4a3a": "#a08c78",
+    "#3a4a6a": "#7c88a3", "#6a3a3a": "#a8807c", "#3a5a4a": "#7c9a88", "#6a4a3a": "#a88c78",
+    "#5a3a4a": "#a08090", "#3d6a8a": "#7f9bb0", "#3d5a6a": "#7f95a3"
+  };
   function stageDiff(n) { return Math.min(1, n / 14); }
   function genStage(seed, n) {
     const R = rng((seed ^ Math.imul(n + 1, 0x9E3779B1)) >>> 0);
@@ -357,7 +367,7 @@
         walls.push(R(cx + k * gapHalf - 0.5, 12.9, 1.0, 1.0));
       });
     }
-    return { id: id, name: name, type: type, hint: "倒進綠色格子，對齊停穩。停好會自動換下一格。", time: time, world: { w: W, h: H },
+    return { id: id, name: name, type: type, hint: "倒進黃色虛線格子，對齊停穩。停好會自動換下一格。", time: time, world: { w: W, h: H },
       start: start, stall: stall, walls: walls, parked: parked,
       path: [start, { x: cx, y: 16.8, rev: true }], d: d };
   }
@@ -388,28 +398,64 @@
         sub: open ? (played ? "今日最佳 " + dl.best + " 格" : "今天還沒玩") + "　連續 " + shown + " 天" : lock,
         go: function () { startRun("daily"); } }
     ];
-    el.modes.innerHTML = open ? '<div class="mh">闖關完成，接下來玩這個</div>' : '<div class="mh">闖關之後</div>';
+    el.modes.innerHTML = '<h2>' + (open ? "闖關完成，接下來玩這個" : "闖關之後") + '</h2><div class="choices"></div>';
+    const choices = el.modes.querySelector(".choices");
     cards.forEach(function (c, i) {
       const b = document.createElement("button");
       b.id = "mode-" + c.id; b.disabled = !open;
       b.className = open && (i === 0 ? !store.endless.runs : (store.endless.runs > 0 && !played)) ? "go" : "";
+      b.type = "button";
       b.innerHTML = '<span class="n">' + c.title + '</span><span class="s">' + c.sub + "</span>";
       b.onclick = function () { c.go(); };
-      el.modes.appendChild(b);
+      choices.appendChild(b);
     });
+  }
+
+  // 選單主卡：下一步要玩的關（第一個已解鎖但還沒過的關）
+  function nextLevelId() {
+    for (let i = 1; i <= LAST; i++) if (i <= store.unlocked && !(store.stars[i] > 0)) return i;
+    return null;
+  }
+  function renderHero() {
+    if (!el.btnStart) return;
+    const done = LEVELS.filter(function (L) { return store.stars[L.id] > 0; }).length;
+    const next = nextLevelId();
+    let label, go;
+    if (campaignDone()) {
+      el.heroTitle.textContent = "歡迎回來";
+      el.heroText.textContent = "已完成 " + LAST + " / " + LAST + " 關。全部關卡都完成了。";
+      label = store.endless.runs ? "無限模式" : "挑戰無限模式";
+      go = function () { startRun("endless"); };
+    } else if (done > 0 || store.unlocked > 1) {
+      el.heroTitle.textContent = "歡迎回來";
+      el.heroText.textContent = "已完成 " + done + " / " + LAST + " 關。" + (next ? "下一關：" + next + "　" + LEVELS[next - 1].name + "。" : "");
+      const id = next || 1;
+      label = "接續第 " + id + " 關";
+      go = function () { startLevel(id); };
+    } else {
+      el.heroTitle.textContent = "怎麼玩";
+      el.heroText.textContent = "下方撥桿：往上推前進，往下拉後退，左右轉彎。把車子倒進黃色虛線格子，對齊停穩就過關。";
+      label = "開始第 1 關";
+      go = function () { startLevel(1); };
+    }
+    el.btnStart.textContent = label;
+    el.btnStart.onclick = function () { sfx("click"); go(); };
   }
 
   function renderMenu() {
     renderModes();
+    renderHero();
+    el.menu.scrollTop = 0;
     el.levels.innerHTML = "";
     LEVELS.forEach(function (L) {
       const b = document.createElement("button");
+      b.type = "button";
       const locked = L.id > store.unlocked;
       b.disabled = locked;
       const stars = store.stars[L.id] || 0;
       const best = store.bestTime[L.id];
-      b.innerHTML = '<span class="n">' + L.id + "　" + L.name + "</span>" +
-        '<span class="s">' + (locked ? "未解鎖" : ("★".repeat(stars) + "☆".repeat(3 - stars) + (best != null ? ("  " + best.toFixed(1) + " 秒") : ""))) + "</span>";
+      b.innerHTML = '<span class="n">' + (stars > 0 ? "✓　" : "") + L.id + "　" + L.name + "</span>" +
+        '<span class="s">' + (locked ? "未解鎖" : ("★".repeat(stars) + '<span class="off">' + "☆".repeat(3 - stars) + "</span>" + (best != null ? ("　" + best.toFixed(1) + " 秒") : ""))) + "</span>";
       b.onclick = function () { if (!locked) startLevel(L.id); };
       el.levels.appendChild(b);
     });
@@ -710,6 +756,18 @@
   function sx(x, cam) { return cam.ox + x * cam.ppm; }
   function sy(y, cam) { return cam.oy + (level.world.h - y) * cam.ppm; }
 
+  // ---- 場景：考照練習式平面畫法（見 docs/car-visual-spec.md）----
+  const ART = {
+    ground: "#b7cea8",   // 停車場外的地面
+    road: "#516766",     // 停車區路面
+    curb: "#decdaf",     // 外圍路緣
+    pillar: "#decdaf",   // 柱子
+    target: "#f9d475",   // 目標格黃色虛線
+    bay: "#526867",      // 目標格底
+    car: "#f3be59",      // 玩家車
+    glassFront: "#426965", glassRear: "#658a80", lamp: "#fff8dd"
+  };
+
   function drawPoly(cam, corners, fill, stroke, lw) {
     ctx.beginPath();
     for (let i = 0; i < corners.length; i++) {
@@ -720,42 +778,73 @@
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
   }
+
+  // 平面小黃車：圓角車身、前擋與後窗、兩個小頭燈；車頭朝 +x（本地座標）
+  function roundRectPath(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function drawCarShape(cam, c, body) {
+    const u = cam.ppm; // 1 公尺的像素
+    ctx.save();
+    ctx.translate(sx(c.x, cam), sy(c.y, cam));
+    ctx.rotate(-c.ang);
+    const L = c.l * u, W = c.w * u;
+    ctx.fillStyle = body;
+    roundRectPath(-L / 2, -W / 2, L, W, W * 0.24);
+    ctx.fill();
+    // 前擋（靠車頭）、後窗（靠車尾）
+    ctx.fillStyle = ART.glassFront;
+    ctx.fillRect(L * 0.10, -W * 0.37, L * 0.17, W * 0.74);
+    ctx.fillStyle = ART.glassRear;
+    ctx.fillRect(-L * 0.33, -W * 0.35, L * 0.13, W * 0.70);
+    // 頭燈
+    ctx.fillStyle = ART.lamp;
+    ctx.fillRect(L * 0.5 - L * 0.07, -W * 0.40, L * 0.06, W * 0.20);
+    ctx.fillRect(L * 0.5 - L * 0.07, W * 0.20, L * 0.06, W * 0.20);
+    ctx.restore();
+  }
+
   function draw() {
-    ctx.fillStyle = "#16322e";
+    ctx.fillStyle = ART.ground;
     ctx.fillRect(0, 0, viewW, viewH);
     if (st === "menu" || !level) return;
     const cam = worldToScreen();
-    // asphalt
-    ctx.fillStyle = "#2a3f3c";
-    ctx.fillRect(sx(0, cam), sy(level.world.h, cam), level.world.w * cam.ppm, level.world.h * cam.ppm);
-    // stall
-    const stall = level.stall;
-    drawPoly(cam, obbCorners({ x: stall.x, y: stall.y, w: stall.w, l: stall.h, ang: stall.ang }), "rgba(47,180,140,0.28)", "rgba(180,255,210,0.85)", 3);
-    // walls
-    ctx.fillStyle = "#d9d0c3";
+    const W = level.world;
+    const x0 = sx(0, cam), y0 = sy(W.h, cam), pw = W.w * cam.ppm, ph = W.h * cam.ppm;
+    // 外圍路緣（原本的外框牆改成平面路緣色）
+    const curb = Math.max(6, 0.4 * cam.ppm);
+    ctx.fillStyle = ART.curb;
+    ctx.fillRect(x0 - curb, y0 - curb, pw + curb * 2, ph + curb * 2);
+    // 停車區路面
+    ctx.fillStyle = ART.road;
+    ctx.fillRect(x0, y0, pw, ph);
+    // 柱子與其他牆塊（外圍牆已併入路緣）
+    ctx.fillStyle = ART.pillar;
     level.walls.forEach(function (w) {
+      const outer = (w.w >= W.w - 0.01 && w.h <= 0.5) || (w.h >= W.h - 0.01 && w.w <= 0.5);
+      if (outer) return;
       ctx.fillRect(sx(w.x, cam), sy(w.y + w.h, cam), w.w * cam.ppm, w.h * cam.ppm);
     });
-    // parked
+    // 目標格：黃色虛線
+    const stall = level.stall;
+    ctx.save();
+    ctx.setLineDash([7, 4]);
+    drawPoly(cam, obbCorners({ x: stall.x, y: stall.y, w: stall.w, l: stall.h, ang: stall.ang }), ART.bay || "#526867", ART.target, 3);
+    ctx.restore();
+    // 停好的車：同款平面車形，低彩度顏色
     (level.parked || []).forEach(function (p) {
-      drawPoly(cam, obbCorners(p), p.color || "#3d5a6a", "rgba(20,20,20,0.4)", 2);
+      drawCarShape(cam, { x: p.x, y: p.y, ang: p.ang, l: p.l || 3.5, w: p.w || 1.7 }, PARKED_TONE[p.color] || "#7f95a3");
     });
-    // player car
-    if (car) {
-      const cols = carCorners(car);
-      drawPoly(cam, cols, "#e8c14a", "#2b241c", 2);
-      // windshield
-      const hx = car.l * 0.18, hy = car.w * 0.28, ca = Math.cos(car.ang), sa = Math.sin(car.ang);
-      const fx = car.x + ca * (car.l * 0.22), fy = car.y + sa * (car.l * 0.22);
-      drawPoly(cam, [
-        { x: fx - sa * hy, y: fy + ca * hy },
-        { x: fx + ca * hx - sa * hy, y: fy + sa * hx + ca * hy },
-        { x: fx + ca * hx + sa * hy, y: fy + sa * hx - ca * hy },
-        { x: fx + sa * hy, y: fy - ca * hy }
-      ], "#eef6f4", null, 0);
-    }
+    // 玩家車
+    if (car) drawCarShape(cam, car, ART.car);
   }
-
   // ---- stick ----
   function resetStick() {
     stickX = 0; stickY = 0; stickHeld = false;
