@@ -26,15 +26,18 @@
   const STORE_KEY = "daocheRuge.v1";
 
   function loadStore() {
-    try {
-      const s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
-      return {
-        stars: s.stars || {},
-        bestTime: s.bestTime || {},
-        unlocked: s.unlocked || 1,
-        muted: !!s.muted
-      };
-    } catch (e) { return { stars: {}, bestTime: {}, unlocked: 1, muted: false }; }
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; } catch (e) { s = {}; }
+    // 保留舊存檔的所有欄位，只補上新模式需要的預設值
+    const out = Object.assign({}, s, {
+      stars: s.stars || {},
+      bestTime: s.bestTime || {},
+      unlocked: s.unlocked || 1,
+      muted: !!s.muted
+    });
+    out.endless = Object.assign({ best: 0, runs: 0 }, s.endless || {});
+    out.daily = Object.assign({ date: "", best: 0, last: "", streak: 0, maxStreak: 0, runs: 0 }, s.daily || {});
+    return out;
   }
   function saveStore() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {} }
   let store = loadStore();
@@ -264,8 +267,100 @@
     btnRetry: document.getElementById("btnRetry"),
     btnMenu: document.getElementById("btnMenu"),
     btnMute: document.getElementById("btnMute"),
-    btnPause: document.getElementById("btnPause")
+    btnPause: document.getElementById("btnPause"),
+    modes: document.getElementById("modes")
   };
+
+  // ---- 模式狀態、日期（亞洲／台北）與連續天數 ----
+  let mode = "level", actRetry = null, actNext = null, runDate = null, runGen = null, stageIdx = 0, stageScore = 0, runAdvanceT = null;
+  let todayOverride = null;
+  function todayStr() { return todayOverride || new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10); }
+  function dayShift(date, n) {
+    const a = date.split("-").map(Number);
+    return new Date(Date.UTC(a[0], a[1] - 1, a[2] + n)).toISOString().slice(0, 10);
+  }
+  function streakAfterPlay(dl, date) {
+    const o = Object.assign({}, dl);
+    if (o.last === date) return o;
+    o.streak = (o.last === dayShift(date, -1)) ? (o.streak || 0) + 1 : 1;
+    o.last = date; o.maxStreak = Math.max(o.maxStreak || 0, o.streak);
+    return o;
+  }
+  function streakShown(dl, today) { return (dl.last === today || dl.last === dayShift(today, -1)) ? (dl.streak || 0) : 0; }
+  function rng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hashStr(str) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h >>> 0;
+  }
+  const LAST = LEVELS.length;
+  function campaignDone() { return (store.stars[LAST] || 0) > 0; }
+
+  // ---- 無限／每日：一格一格往下停，越後面格子越窄、障礙越多 ----
+  // 難度 d 由 0 升到 1：格子寬 3.2→2.35、起點偏移變大、格子角度變斜、兩側加車或柱子、每格時限 45→30 秒。
+  const CAR_COLORS = ["#8a5a3a", "#5a6a3a", "#6a3a4a", "#3a5a7a", "#7a5a2a", "#4a6a5a", "#5a4a6a"];
+  function stageDiff(n) { return Math.min(1, n / 14); }
+  function genStage(seed, n) {
+    const R = rng((seed ^ Math.imul(n + 1, 0x9E3779B1)) >>> 0);
+    const d = stageDiff(n);
+    const type = n < 2 ? 0 : Math.floor(R() * (d < 0.35 ? 3 : 4));
+    const W = 16, H = 22;
+    const walls = [R(0, 0, W, 0.4), R(0, 21.6, W, 0.4), R(0, 0, 0.4, H), R(15.6, 0, 0.4, H)];
+    const parked = [];
+    const col = function () { return CAR_COLORS[Math.floor(R() * CAR_COLORS.length)]; };
+    const time = Math.round(45 - 15 * d);
+    const id = "s" + n, name = "第 " + (n + 1) + " 格";
+    if (type === 3) {
+      // 路邊並排：格子橫放
+      const gap = 6.0 - 0.9 * d;
+      const w = 2.45 - 0.15 * d;
+      const sy = 8.0;
+      parked.push(C(12.0, sy - gap / 2 - 1.75 + 0.0, 0, col()));
+      parked.push(C(12.0, sy + gap / 2 + 1.75, 0, col()));
+      // 以格寬調整前後車距離：前後車半長 1.75，格子半長 2.6
+      parked[0].y = sy - (gap / 2 + 1.75); parked[1].y = sy + (gap / 2 + 1.75);
+      const start = { x: 4.2, y: sy + (R() - 0.5) * 1.2 * d, ang: Math.PI };
+      return { id: id, name: name + "（並排）", type: type, hint: "把車身轉正，倒進前後車之間。", time: time, world: { w: W, h: H },
+        start: start, stall: { x: 12.0, y: sy, w: w, h: 5.2, ang: 0 }, walls: walls, parked: parked,
+        path: [start, { x: 12.0, y: sy, rev: true }], d: d };
+    }
+    const sw = 3.2 - 0.85 * d;
+    const tilt = d > 0.45 ? (R() < 0.5 ? -1 : 1) * (0.08 + 0.12 * d) : 0;
+    const ang = Math.PI / 2 - tilt;
+    const cx = 8 + (R() - 0.5) * 1.6 * d;
+    const stall = { x: cx, y: 17.0, w: sw, h: 5.2, ang: ang };
+    const off = (R() - 0.5) * (0.6 + 2.4 * d);
+    const start = { x: Math.max(3, Math.min(13, cx + off)), y: 4.0, ang: -Math.PI / 2 };
+    // 格子兩側方向（垂直於格子長軸）
+    const px = Math.cos(ang + Math.PI / 2), py = Math.sin(ang + Math.PI / 2);
+    const side = sw / 2 + 0.85 + 0.35 * (1 - d);
+    if (type === 1 || type === 2 || d > 0.5) {
+      const both = type === 2 || d > 0.6;
+      const sides = both ? [-1, 1] : [R() < 0.5 ? -1 : 1];
+      sides.forEach(function (k) {
+        parked.push(C(cx + px * side * k, stall.y + py * side * k + (k > 0 ? 0 : 0), ang, col()));
+      });
+    }
+    if (d > 0.3 && R() < 0.3 + 0.6 * d) {
+      // 入口兩側柱子
+      const gapHalf = sw / 2 + 0.75 + 0.5 * (1 - d);
+      [-1, 1].forEach(function (k) {
+        walls.push(R(cx + k * gapHalf - 0.5, 12.9, 1.0, 1.0));
+      });
+    }
+    return { id: id, name: name, type: type, hint: "倒進綠色格子，對齊停穩。停好會自動換下一格。", time: time, world: { w: W, h: H },
+      start: start, stall: stall, walls: walls, parked: parked,
+      path: [start, { x: cx, y: 16.8, rev: true }], d: d };
+  }
 
   function layout() {
     viewW = window.innerWidth; viewH = window.innerHeight;
@@ -280,7 +375,32 @@
     return { x: s.x, y: s.y, ang: s.ang, v: 0, steer: 0, l: CFG.CAR_L, w: CFG.CAR_W };
   }
 
+  function renderModes() {
+    if (!el.modes) return;
+    const open = campaignDone(), today = todayStr();
+    el.modes.className = open ? "on" : "";
+    const dl = store.daily, shown = streakShown(dl, today), played = dl.date === today;
+    const lock = "破完 " + LAST + " 關解鎖";
+    const cards = [
+      { id: "endless", title: "無限模式", sub: open ? (store.endless.best ? "最佳 " + store.endless.best + " 格" : "還沒玩過，一格比一格難") : lock,
+        go: function () { startRun("endless"); } },
+      { id: "daily", title: "每日挑戰　" + today.slice(5).replace("-", "/"),
+        sub: open ? (played ? "今日最佳 " + dl.best + " 格" : "今天還沒玩") + "　連續 " + shown + " 天" : lock,
+        go: function () { startRun("daily"); } }
+    ];
+    el.modes.innerHTML = open ? '<div class="mh">闖關完成，接下來玩這個</div>' : '<div class="mh">闖關之後</div>';
+    cards.forEach(function (c, i) {
+      const b = document.createElement("button");
+      b.id = "mode-" + c.id; b.disabled = !open;
+      b.className = open && (i === 0 ? !store.endless.runs : (store.endless.runs > 0 && !played)) ? "go" : "";
+      b.innerHTML = '<span class="n">' + c.title + '</span><span class="s">' + c.sub + "</span>";
+      b.onclick = function () { c.go(); };
+      el.modes.appendChild(b);
+    });
+  }
+
   function renderMenu() {
+    renderModes();
     el.levels.innerHTML = "";
     LEVELS.forEach(function (L) {
       const b = document.createElement("button");
@@ -297,7 +417,40 @@
 
   function startLevel(id, opts) {
     opts = opts || {};
+    mode = "level"; runDate = null;
+    if (runAdvanceT) { clearTimeout(runAdvanceT); runAdvanceT = null; }
     level = LEVELS.find(function (L) { return L.id === id; }) || LEVELS[0];
+    beginStage(opts, level.id + "　" + level.name);
+  }
+  function startRun(kind, opts) {
+    opts = opts || {};
+    mode = kind;
+    if (runAdvanceT) { clearTimeout(runAdvanceT); runAdvanceT = null; }
+    let seed;
+    if (kind === "daily") {
+      runDate = opts.date || todayStr();
+      seed = hashStr("daoche-daily-" + runDate);
+    } else {
+      runDate = null;
+      seed = opts.seed != null ? opts.seed >>> 0 : (Math.random() * 4294967295) >>> 0;
+    }
+    runGen = { seed: seed };
+    stageIdx = 0; stageScore = 0;
+    level = genStage(seed, 0);
+    beginStage(opts, (kind === "daily" ? "每日挑戰　" + runDate.slice(5).replace("-", "/") : "無限模式") + "　第 1 格");
+    if (kind === "daily") el.hint.textContent = "今天每個人的格子都一樣。停好會自動換下一格；失敗後可重來，刷新今天的最佳。";
+    else el.hint.textContent = "一格一格往下停，格子越來越窄。停好會自動換下一格。";
+  }
+  function nextStage() {
+    runAdvanceT = null;
+    if (mode === "level" || st !== "stageclear") return;
+    stageIdx += 1;
+    level = genStage(runGen.seed, stageIdx);
+    const keepBot = botMode, keepStyle = botStyle;
+    beginStage({ bot: keepBot, driver: keepStyle }, (mode === "daily" ? "每日挑戰　" + runDate.slice(5).replace("-", "/") : "無限模式") + "　第 " + (stageIdx + 1) + " 格");
+    if (keepBot) beginPlay();
+  }
+  function beginStage(opts, title) {
     car = makeCar(level.start);
     tRun = 0; tHold = 0; bumps = 0; bumpCool = 0; result = null; stickX = 0; stickY = 0;
     botMode = !!opts.bot;
@@ -308,7 +461,7 @@
     el.menu.hidden = true;
     el.sheet.classList.remove("on");
     el.hud.hidden = false;
-    el.hudTitle.textContent = level.id + "　" + level.name;
+    el.hudTitle.textContent = title;
     el.hudSub.textContent = "準備";
     el.hint.textContent = level.hint;
     el.hintBar.classList.add("on");
@@ -318,13 +471,73 @@
     el.btnPause.hidden = false;
     resetStick();
   }
+  function runBest() {
+    if (mode === "endless") return store.endless.best;
+    return store.daily.date === runDate ? store.daily.best : 0;
+  }
+  // 每停好一格就更新最佳，中途離開也不會少記
+  function recordRunBest() {
+    if (mode === "endless") {
+      if (stageScore > store.endless.best) { store.endless.best = stageScore; saveStore(); }
+    } else if (mode === "daily") {
+      const dd = store.daily;
+      if (dd.date !== runDate) { dd.date = runDate; dd.best = 0; }
+      if (stageScore > dd.best) { dd.best = stageScore; saveStore(); }
+    }
+  }
+  function finishStage(ok, reason) {
+    if (ok) {
+      stageScore += 1;
+      recordRunBest();
+      st = "stageclear";
+      sfx("ok");
+      el.hudSub.textContent = "停好了　已停 " + stageScore + " 格";
+      el.stick.classList.remove("on");
+      if (botMode) return; // 測試時由呼叫端推進
+      runAdvanceT = setTimeout(nextStage, 900);
+      return;
+    }
+    sfx("fail");
+    const score = stageScore;
+    const o = { mode: mode, ok: false, score: score, reason: reason, bumps: bumps, newBest: false };
+    if (mode === "endless") {
+      store.endless.runs = (store.endless.runs || 0) + 1;
+      if (score > store.endless.best) { store.endless.best = score; o.newBest = true; }
+    } else {
+      const dd = store.daily;
+      if (dd.date !== runDate) { dd.date = runDate; dd.best = 0; }
+      dd.runs = (dd.runs || 0) + 1;
+      if (score > dd.best) { dd.best = score; o.newBest = true; }
+      store.daily = Object.assign({}, dd, streakAfterPlay(dd, runDate));
+    }
+    saveStore();
+    o.best = runBest();
+    result = o;
+    st = "result";
+    const kind = mode;
+    el.resTitle.textContent = "這次停了 " + score + " 格";
+    el.resStars.textContent = o.newBest ? "新紀錄！" : "";
+    el.resBody.textContent = reason + "。" + (kind === "daily"
+      ? "今天（" + runDate.slice(5).replace("-", "/") + "）最佳 " + o.best + " 格，連續玩了 " + streakShown(store.daily, runDate) + " 天。"
+      : "最佳 " + o.best + " 格。") + "按「馬上再停」立刻重來，不用等。";
+    el.btnRetry.textContent = "馬上再停";
+    el.btnRetry.className = "pri";
+    el.btnNext.style.display = "none";
+    actRetry = function () { startRun(kind); };
+    el.btnMenu.textContent = "回選單";
+    el.sheet.classList.add("on");
+    el.stick.classList.remove("on");
+    el.hintBar.classList.remove("on");
+  }
+
   function beginPlay() {
     st = "play";
     el.count.classList.remove("on");
     el.hudSub.textContent = level.time.toFixed(0) + " 秒";
   }
   function finishRun(ok, reason) {
-    if (st === "result") return;
+    if (st === "result" || st === "stageclear") return;
+    if (mode !== "level") { finishStage(ok, reason); return; }
     const time = tRun;
     let stars = 0;
     if (ok) {
@@ -342,7 +555,22 @@
     el.resTitle.textContent = ok ? "停好了" : "沒停進去";
     el.resStars.textContent = ok ? "★".repeat(stars) + "☆".repeat(3 - stars) : "☆☆☆";
     el.resBody.textContent = (ok ? reason + "，用了 " + time.toFixed(2) + " 秒" : reason) + (bumps ? ("，擦撞 " + bumps + " 次") : "");
-    el.btnNext.style.display = (ok && level.id < LEVELS.length) ? "" : "none";
+    const lastOk = ok && level.id === LAST;
+    el.btnNext.style.display = (ok && level.id < LAST) ? "" : "none";
+    el.btnNext.textContent = "下一關";
+    el.btnRetry.textContent = "再停一次";
+    el.btnRetry.className = "sec"; el.btnNext.className = "pri";
+    actRetry = function () { startLevel(level.id); };
+    actNext = function () { if (level.id < LAST) startLevel(level.id + 1); };
+    if (lastOk) {
+      // 破完最後一關：主按鈕直接去無限模式
+      el.resBody.textContent += "。12 關全部完成，無限模式和每日挑戰解鎖了！";
+      el.btnNext.style.display = "";
+      el.btnNext.textContent = "挑戰無限模式";
+      actNext = function () { startRun("endless"); };
+      el.btnRetry.textContent = "再停一次";
+    }
+    el.btnMenu.textContent = "關卡選單";
     el.sheet.classList.add("on");
     el.stick.classList.remove("on");
     el.hintBar.classList.remove("on");
@@ -461,7 +689,7 @@
     resolveHits();
     if (st !== "play") return;
     const remain = Math.max(0, level.time - tRun);
-    el.hudSub.textContent = remain.toFixed(1) + " 秒" + (bumps ? (" · 擦撞 " + bumps) : "");
+    el.hudSub.textContent = (mode !== "level" ? "已停 " + stageScore + " 格 · " : "") + remain.toFixed(1) + " 秒" + (bumps ? (" · 擦撞 " + bumps) : "");
     if (tRun >= level.time) { finishRun(false, "逾時"); return; }
     if (inStall(car, level.stall)) {
       tHold += dt;
@@ -573,8 +801,8 @@
   };
   el.btnMute.textContent = store.muted ? "聲音 關" : "聲音 開";
   el.btnMute.setAttribute("aria-pressed", store.muted ? "false" : "true");
-  el.btnRetry.onclick = function () { sfx("click"); startLevel(level.id); };
-  el.btnNext.onclick = function () { sfx("click"); if (level.id < LEVELS.length) startLevel(level.id + 1); };
+  el.btnRetry.onclick = function () { sfx("click"); if (actRetry) actRetry(); else startLevel(level.id); };
+  el.btnNext.onclick = function () { sfx("click"); if (actNext) actNext(); else if (level.id < LEVELS.length) startLevel(level.id + 1); };
   el.btnMenu.onclick = function () { sfx("click"); st = "menu"; el.sheet.classList.remove("on"); el.hud.hidden = true; el.btnPause.hidden = true; el.menu.hidden = false; renderMenu(); };
   el.btnPause.onclick = function () {
     if (st === "play") { st = "pause"; el.btnPause.textContent = "繼續"; }
@@ -593,6 +821,34 @@
   requestAnimationFrame(loop);
   renderMenu();
   window.addEventListener("pointerdown", unlockAudio, { once: true });
+
+  // ---- 無限／每日機器人：一直停到失敗或停滿 cap 格 ----
+  function beatRun(kind, opts) {
+    opts = opts || {};
+    startRun(kind, { bot: true, driver: opts.driver || "skilled", date: opts.date, seed: opts.seed });
+    beginPlay();
+    const cap = opts.cap || 20;
+    const driver = opts.driver || "skilled";
+    let guard = 0;
+    while (stageScore < cap && guard++ < 400) {
+      if (st === "countdown") beginPlay();
+      const max = Math.ceil((level.time + 5) / CFG.TICK);
+      for (let i = 0; i < max && st !== "result" && st !== "stageclear"; i++) stepSim(CFG.TICK);
+      if (st === "stageclear") { nextStage(); continue; }
+      if (st !== "result") finishRun(false, "逾時");
+      break;
+    }
+    const out = { driver: driver, score: stageScore, ended: st === "result", reason: result && result.reason, lastStage: stageIdx };
+    botMode = false; st = "menu";
+    el.sheet.classList.remove("on"); el.hud.hidden = true; el.btnPause.hidden = true; el.menu.hidden = false; el.stick.classList.remove("on");
+    renderMenu();
+    return out;
+  }
+  function dailyHash(date, n) {
+    const seed = hashStr("daoche-daily-" + date), a = [];
+    for (let i = 0; i < (n || 12); i++) { const L = genStage(seed, i); a.push([L.type, L.stall, L.start, L.parked, L.walls, L.time]); }
+    return { hash: hashStr(JSON.stringify(a)) };
+  }
 
   // ---- bots ----
   function beatLevel(id, opts) {
@@ -626,6 +882,12 @@
   window.__DAOCHE__ = {
     CFG: CFG, LEVELS: LEVELS.map(function (L) { return { id: L.id, name: L.name, hint: L.hint, par3: L.par3, par2: L.par2, time: L.time }; }),
     startLevel: startLevel, beginPlay: beginPlay, beatLevel: beatLevel, beatAll: beatAll,
+    startEndless: function (o) { startRun("endless", o); }, startDaily: function (o) { startRun("daily", o); },
+    nextStage: function () { nextStage(); },
+    beatRun: beatRun, genStage: genStage, setToday: function (x) { todayOverride = x || null; renderModes(); }, today: todayStr,
+    dailyHash: dailyHash, streakAfterPlay: streakAfterPlay, streakShown: streakShown, dayShift: dayShift,
+    campaignDone: campaignDone, store: function () { return JSON.parse(JSON.stringify(store)); },
+    stageInfo: function () { return { mode: mode, stageIdx: stageIdx, score: stageScore, st: st, d: level && level.d, stallW: level && level.stall.w, time: level && level.time, type: level && level.type }; },
     traceLevel: function (id, seconds) {
       startLevel(id, { bot: true, driver: "skilled" });
       beginPlay();

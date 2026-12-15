@@ -72,6 +72,16 @@
   #levels button .n{font-weight:800;font-size:16px;}
   #levels button .s{display:block;font-size:12px;color:#5a4e40;margin-top:4px;}
   #legal{margin-top:22px;font-size:11px;color:#9bb0ab;line-height:1.5;}
+  #menu .in{max-width:520px;margin:0 auto;display:flex;flex-direction:column;}
+  #menu .in>h1{order:0}#menu .in>.lead{order:1}#levels{order:3}#modes{order:4;margin-top:18px}#modes.on{order:2;margin:0 0 18px}#legal{order:5}
+  #modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  #modes .mh{grid-column:1/-1;font-size:13px;color:#c9d8d4;}
+  #modes.on .mh{color:#f2d27a;font-weight:700;}
+  #modes button{border:0;border-radius:16px;padding:14px 12px;background:#f4efe6;color:#2b241c;text-align:left;}
+  #modes button[disabled]{opacity:.45;}
+  #modes button.go{background:#f2d27a;box-shadow:0 0 0 3px rgba(242,210,122,.35);}
+  #modes .n{font-weight:800;font-size:16px;display:block}#modes .s{display:block;font-size:12px;color:#5a4e40;margin-top:4px;line-height:1.4;}
+  #sheet .row+.row{margin-top:10px;}
 </style>
 </head>
 <body>
@@ -104,10 +114,13 @@
   </div>
 </div>
 <div id="menu">
+  <div class="in">
   <h1>倒車入格</h1>
   <p class="lead">單指撥桿，前進、後退、轉彎。把車子完整停進格子裡，對齊、停穩就算過關。撞太重或逾時會失敗。每關大約半分鐘。</p>
   <div id="levels"></div>
+  <div id="modes"></div>
   <p id="legal">玩咖 WANT CAR<br>聯絡：hanfourhuang@gmail.com<br>這是 GitHub Pages 示範，廣告預留但預設關閉。</p>
+  </div>
 </div>
 <script src="game.js"></script>
 </body>
