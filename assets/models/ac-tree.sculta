@@ -1,0 +1,31 @@
+# ac-tree: Animal-Crossing-style round fruit tree. Z-up (mobile-light copy: lower segment counts, same shape)
+bark   = (0.60, 0.42, 0.28)
+leaf   = (0.50, 0.73, 0.40)
+leaf2  = (0.58, 0.79, 0.45)
+leaf3  = (0.44, 0.67, 0.37)
+peach  = (0.98, 0.62, 0.45)
+peach2 = (0.99, 0.70, 0.52)
+
+# slightly tapered warm trunk with root flare
+trunk = cone(0.27, 0.17, 1.45, segs=20, z0=0) | smooth(40) | mat("tree_bark", color=bark, roughness=0.86)
+roots = cone(0.36, 0.25, 0.28, segs=20, z0=0) | smooth(40) | mat("tree_bark", color=bark, roughness=0.86)
+
+# fluffy stacked-sphere canopy
+c_main = sphere(0.95, segs=24, rings=16) | scale(1.08, 1.08, 0.92) | move(0, 0, 2.15) | smooth(60)
+  | mat("tree_leaf", color=leaf, roughness=0.84)
+c_l = sphere(0.66, segs=20, rings=14) | move(-0.66, 0.10, 1.95) | smooth(60)
+  | mat("tree_leaf_b", color=leaf3, roughness=0.84)
+c_r = sphere(0.68, segs=20, rings=14) | move(0.66, -0.08, 2.00) | smooth(60)
+  | mat("tree_leaf_b", color=leaf3, roughness=0.84)
+c_b = sphere(0.64, segs=20, rings=14) | move(0.05, 0.62, 2.02) | smooth(60)
+  | mat("tree_leaf_c", color=leaf2, roughness=0.84)
+c_f = sphere(0.62, segs=20, rings=14) | move(-0.05, -0.64, 1.98) | smooth(60)
+  | mat("tree_leaf_c", color=leaf2, roughness=0.84)
+c_top = sphere(0.66, segs=20, rings=14) | scale(1, 1, 0.9) | move(0.02, 0.02, 2.78) | smooth(60)
+  | mat("tree_leaf_top", color=leaf2, roughness=0.84)
+
+# round peaches sitting on the canopy surface
+fruits = union([sphere(0.15, segs=12) | move(x, y, z) | smooth(60) for (x, y, z) in [(-0.24, -0.81, 1.51), (0.36, -0.71, 1.53), (0.78, -0.57, 1.73), (0.83, -0.77, 2.17), (0.48, -0.95, 2.45), (-0.81, -0.64, 1.75), (-0.70, -0.79, 2.22), (-0.23, -0.98, 2.49), (-0.95, -0.58, 2.10)]])
+  | mat("tree_fruit", color=peach, roughness=0.70)
+fruits2 = union([sphere(0.14, segs=12) | move(x, y, z) | smooth(60) for (x, y, z) in [(1.18, -0.05, 2.00), (-1.20, 0.05, 1.95), (0.35, 1.12, 2.02), (0.05, -0.80, 2.75)]])
+  | mat("tree_fruit_b", color=peach2, roughness=0.70)
