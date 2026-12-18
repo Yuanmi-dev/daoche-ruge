@@ -388,37 +388,40 @@ const topTarget = new THREE.Vector3();
 function placeTop(level, car, cx, cy) {
   const W = level.world;
   const portrait = vh >= vw;
-  const topPad = 150, botPad = portrait ? 290 : 200;
-  const yTop = (topPad / vh) * 2 - 1;      // NDC y（上緣）→ 這裡是 -?
+  const topPad = 104, botPad = portrait ? 268 : 185;
   const ndcTop = 1 - (2 * topPad) / vh;
   const ndcBot = 1 - (2 * (vh - botPad)) / vh;
-  const ndcSide = 1 - (2 * 10) / vw;
-  const tx = cx != null ? cx : W.w / 2, ty = cy != null ? cy : W.h / 2;
-  const tilt = 0.20; // 由鉛直往南傾斜的弧度
-  let dist = 30;
+  const ndcMidY = (ndcTop + ndcBot) * 0.5;
+  const ndcSide = 1 - (2 * 14) / vw;
+  const tx = cx != null ? cx : W.w / 2;
+  let ty = cy != null ? cy : W.h / 2;
+  const tilt = 0.20;
+  let dist = 24;
   const corners = [];
-  for (const [x, y] of [[-0.7, -0.7], [W.w + 0.7, -0.7], [-0.7, W.h + 0.7], [W.w + 0.7, W.h + 0.7]]) corners.push([x, y, 0.2]);
-  // 柱子頂端也要包含
-  for (const w of level.walls) if (!isOuter(w, W)) corners.push([w.x + w.w / 2, w.y + w.h / 2, 2.8]);
+  for (const [x, y] of [[-0.25, -0.25], [W.w + 0.25, -0.25], [-0.25, W.h + 0.25], [W.w + 0.25, W.h + 0.25]]) corners.push([x, y, 0.2]);
+  for (const w of level.walls) if (!isOuter(w, W)) corners.push([w.x + w.w / 2, w.y + w.h / 2, 2.6]);
   camera.fov = 34;
   camera.aspect = vw / vh;
-  for (let it = 0; it < 40; it++) {
+  for (let it = 0; it < 44; it++) {
     camera.position.set(tx, dist * Math.cos(tilt), -ty + dist * Math.sin(tilt));
     camera.up.set(0, 0, -1);
     camera.lookAt(tx, 0, -ty);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
-    let ok = true, minY = 9, maxY = -9, minX = 9, maxX = -9;
+    let minY = 9, maxY = -9, minX = 9, maxX = -9;
     for (const [x, y, z] of corners) {
       const p = ndcOf(camera, x, y, z);
       minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
       minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
     }
+    const curMidY = (minY + maxY) * 0.5;
+    if (Math.abs(curMidY - ndcMidY) > 0.015) {
+      ty += (curMidY - ndcMidY) * dist * 0.22;
+    }
     if (maxY > ndcTop || minY < ndcBot || maxX > ndcSide || minX < -ndcSide) { dist *= 1.04; }
-    else if (it < 39 && maxY < ndcTop - 0.03 && minY > ndcBot + 0.03 && maxX < ndcSide - 0.03) { dist *= 0.975; }
-    else break;
+    else if (it < 42 && maxY < ndcTop - 0.025 && minY > ndcBot + 0.025 && maxX < ndcSide - 0.025) { dist *= 0.972; }
+    else if (Math.abs(curMidY - ndcMidY) <= 0.02) break;
   }
-  // 垂直置中：微調目標點
   camera.updateMatrixWorld(true);
 }
 
