@@ -1,0 +1,64 @@
+# ac-car: Animal-Crossing-style round chibi car. Z-up, X = length, front = +X
+yellow = (0.955, 0.745, 0.350)
+cream  = (0.99, 0.93, 0.78)
+glass  = (0.56, 0.80, 0.82)
+tire   = (0.37, 0.31, 0.29)
+hub    = (0.97, 0.90, 0.74)
+lamp   = (1.0, 0.96, 0.80)
+ring   = (0.82, 0.72, 0.52)
+frame  = (0.99, 0.95, 0.84)
+
+# plump lower body (rounded rectangle profile, keeps its size)
+body = box(2.30, 1.36, 0.72, at=(0, 0, 0.70)) | bevel(all, 0.30, segs=8)
+  | smooth(45) | mat("car_yellow", color=yellow, roughness=0.80)
+
+# rounded cabin
+cabin = box(1.36, 1.22, 0.78, at=(-0.14, 0, 1.20)) | bevel(all, 0.34, segs=8)
+  | smooth(45) | mat("car_cabin", color=(0.965, 0.775, 0.385), roughness=0.80)
+
+# cream domed roof cap
+roof = box(1.16, 1.06, 0.26, at=(-0.16, 0, 1.55)) | bevel(all, 0.125, segs=8)
+  | smooth(45) | mat("car_roof", color=cream, roughness=0.84)
+
+# windows with cream frames — conform to the rounded cabin (intersect with slightly
+# inflated cabin shells) so frames and glass hug the curve and never poke above the roof
+_shell_f = box(1.40, 1.26, 0.82, at=(-0.14, 0, 1.20)) | bevel(all, 0.36, segs=8)
+_shell_g = box(1.42, 1.28, 0.84, at=(-0.14, 0, 1.20)) | bevel(all, 0.37, segs=8)
+frames = union([
+  box(0.22, 0.98, 0.42, at=(0.50, 0, 1.20)) | intersect(_shell_f),
+  box(0.22, 0.92, 0.40, at=(-0.78, 0, 1.20)) | intersect(_shell_f),
+  box(1.00, 0.22, 0.42, at=(-0.14, 0.58, 1.20)) | intersect(_shell_f),
+  box(1.00, 0.22, 0.42, at=(-0.14, -0.58, 1.20)) | intersect(_shell_f)])
+  | smooth(40) | mat("car_frame", color=frame, roughness=0.80)
+win_f = box(0.24, 0.84, 0.32, at=(0.50, 0, 1.20)) | intersect(_shell_g)
+  | smooth(40) | mat("car_glass", color=glass, roughness=0.32)
+win_r = box(0.24, 0.78, 0.30, at=(-0.78, 0, 1.20)) | intersect(_shell_g)
+  | smooth(40) | mat("car_glass", color=glass, roughness=0.32)
+win_l = box(0.86, 0.24, 0.32, at=(-0.14, 0.58, 1.20)) | intersect(_shell_g)
+  | smooth(40) | mat("car_glass", color=glass, roughness=0.32)
+win_rt = box(0.86, 0.24, 0.32, at=(-0.14, -0.58, 1.20)) | intersect(_shell_g)
+  | smooth(40) | mat("car_glass", color=glass, roughness=0.32)
+
+# big round headlights with soft rims
+rims = union([cyl(0.20, 0.07, segs=40, axis=x, at=(1.14, y, 0.80)) | bevel(outer_rim, 0.02, segs=3) | smooth(40)
+  | mat("car_lamp_rim", color=ring, roughness=0.55) for y in [0.40, -0.40]])
+lamps = union([sphere(0.155, segs=32) | scale(0.55, 1, 1) | move(1.175, y, 0.80) | smooth(60)
+  | mat("car_lamp", color=lamp, roughness=0.30) for y in [0.40, -0.40]])
+
+# cream bumpers
+bumper = box(0.18, 1.08, 0.20, at=(1.12, 0, 0.50)) | bevel(all, 0.085, segs=6)
+  | smooth(45) | mat("car_bumper", color=cream, roughness=0.80)
+bumper_r = box(0.16, 1.04, 0.18, at=(-1.13, 0, 0.50)) | bevel(all, 0.075, segs=6)
+  | smooth(45) | mat("car_bumper", color=cream, roughness=0.80)
+
+# tail lights
+tails = union([sphere(0.085, segs=24) | scale(0.5, 1, 1) | move(-1.145, y, 0.82) | smooth(60)
+  | mat("car_tail", color=(0.88, 0.42, 0.36), roughness=0.45) for y in [0.44, -0.44]])
+
+# chunky wheels with cream hubs
+wheels = union([cyl(0.34, 0.26, segs=40, axis="y", at=(x, y, 0.34)) | bevel(outer_rim, 0.05, segs=4) | smooth(40)
+          | mat("car_tire", color=tire, roughness=0.88)
+          for (x, y) in [(0.70, 0.66), (0.70, -0.66), (-0.70, 0.66), (-0.70, -0.66)]])
+hubs = union([cyl(0.16, 0.29, segs=32, axis="y", at=(x, y, 0.34)) | bevel(outer_rim, 0.025, segs=3) | smooth(40)
+        | mat("car_hub", color=hub, roughness=0.78)
+        for (x, y) in [(0.70, 0.66), (0.70, -0.66), (-0.70, 0.66), (-0.70, -0.66)]])

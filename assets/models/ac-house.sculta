@@ -1,0 +1,58 @@
+# ac-house: Animal-Crossing-style cozy cottage. Z-up, front faces -Y
+wall   = (0.985, 0.945, 0.845)
+roofc  = (0.875, 0.475, 0.405)
+roofd  = (0.80, 0.41, 0.35)
+wood   = (0.66, 0.45, 0.30)
+woodd  = (0.55, 0.36, 0.24)
+frame  = (0.99, 0.97, 0.90)
+glass  = (0.58, 0.81, 0.84)
+stone  = (0.86, 0.80, 0.70)
+brick  = (0.80, 0.50, 0.40)
+gold   = (0.93, 0.75, 0.36)
+
+# stone foundation
+base = box(2.50, 2.10, 0.26, at=(0, 0, 0.13)) | bevel(all, 0.08, segs=4)
+  | smooth(40) | mat("house_stone", color=stone, roughness=0.88)
+
+# cream rounded walls
+walls = box(2.30, 1.90, 1.60, at=(0, 0, 1.02)) | bevel(vertical, 0.22, segs=6) | bevel(top_rim, 0.04, segs=2)
+  | smooth(40) | mat("house_wall", color=wall, roughness=0.86)
+
+# coral pitched roof with soft rounded edges and eaves
+roof = extrude2d([(-1.45,-0.12),(1.45,-0.12),(1.45,0.16),(0,1.12),(-1.45,0.16)], -1.18, 1.18)
+  | rot(90,0,0) | bevel(all, 0.09, segs=5) | move(0, 0, 1.84)
+  | smooth(40) | mat("house_roof", color=roofc, roughness=0.82)
+
+# chimney
+chimney = box(0.36, 0.36, 0.95, at=(0.62, 0.42, 2.55)) | bevel(vertical, 0.06, segs=4)
+  | smooth(40) | mat("house_chimney", color=brick, roughness=0.84)
+chim_cap = box(0.46, 0.46, 0.12, at=(0.62, 0.42, 3.02)) | bevel(all, 0.045, segs=4)
+  | smooth(40) | mat("house_chimney_cap", color=stone, roughness=0.86)
+
+# arched wooden door (front = -Y)
+door = extrude2d([(-0.32,0),(0.32,0),(0.32,0.62)] + [(0.32*cos(a*pi/180), 0.62 + 0.32*sin(a*pi/180)) for a in [15,30,45,60,75,90,105,120,135,150,165]] + [(-0.32,0.62)], -0.05, 0.05)
+  | rot(90,0,0) | move(0, -0.95, 0.24)
+  | mat("house_door", color=wood, roughness=0.80)
+door_frame = extrude2d([(-0.41,0),(0.41,0),(0.41,0.62)] + [(0.41*cos(a*pi/180), 0.62 + 0.41*sin(a*pi/180)) for a in [15,30,45,60,75,90,105,120,135,150,165]] + [(-0.41,0.62)], -0.035, 0.035)
+  | rot(90,0,0) | move(0, -0.945, 0.24)
+  | mat("house_door_frame", color=frame, roughness=0.82)
+knob = sphere(0.045, segs=20) | move(0.20, -1.01, 0.72) | smooth(60)
+  | mat("house_knob", color=gold, roughness=0.45)
+
+# round step
+step = cyl(0.46, 0.10, segs=40, at=(0, -1.12, 0.05)) | scale(1, 0.62, 1) | bevel(outer_rim, 0.03, segs=3)
+  | smooth(40) | mat("house_step", color=stone, roughness=0.88)
+
+# front windows with cream frames, teal glass, cross bars
+win_frames = union([box(0.58, 0.07, 0.58, at=(x, -0.945, 1.12)) | bevel(all, 0.03, segs=4) for x in [-0.74, 0.74]])
+  | smooth(40) | mat("house_win_frame", color=frame, roughness=0.82)
+wins = union([box(0.44, 0.07, 0.44, at=(x, -0.965, 1.12)) | bevel(all, 0.025, segs=3) for x in [-0.74, 0.74]])
+  | smooth(40) | mat("house_glass", color=glass, roughness=0.35)
+win_bars = union([box(0.44, 0.03, 0.04, at=(x, -0.995, 1.12)) for x in [-0.74, 0.74]] + [box(0.04, 0.03, 0.44, at=(x, -0.995, 1.12)) for x in [-0.74, 0.74]])
+  | mat("house_win_bar", color=frame, roughness=0.82)
+
+# side windows
+side_frames = union([box(0.07, 0.56, 0.56, at=(x, 0.05, 1.12)) | bevel(all, 0.03, segs=4) for x in [-1.145, 1.145]])
+  | smooth(40) | mat("house_win_frame", color=frame, roughness=0.82)
+side_wins = union([box(0.07, 0.42, 0.42, at=(x, 0.05, 1.12)) | bevel(all, 0.025, segs=3) for x in [-1.165, 1.165]])
+  | smooth(40) | mat("house_glass", color=glass, roughness=0.35)

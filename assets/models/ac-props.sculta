@@ -1,0 +1,44 @@
+# ac-props: town lamp post + wooden bench + mailbox. Z-up. Lamp at x=0, bench at x=1.9, mailbox at x=3.4 (split in Three.js by node)
+iron   = (0.30, 0.42, 0.38)
+iron2  = (0.36, 0.48, 0.43)
+glow   = (1.0, 0.90, 0.62)
+wood   = (0.76, 0.55, 0.36)
+woodd  = (0.62, 0.43, 0.28)
+red    = (0.86, 0.42, 0.38)
+cream  = (0.97, 0.92, 0.80)
+
+# --- vintage round-globe lamp post ---
+lamp_foot = revolve([(0,0),(0.24,0),(0.26,0.05),(0.22,0.14),(0.13,0.22),(0.09,0.30),(0,0.30)], segs=32) | smooth(40)
+  | mat("lamp_iron", color=iron, roughness=0.55)
+lamp_pole = cyl(0.06, 2.10, segs=24, z0=0.25) | smooth(40) | mat("lamp_iron", color=iron, roughness=0.55)
+lamp_collar = sphere(0.11, segs=24) | scale(1,1,0.7) | move(0, 0, 1.25) | smooth(60) | mat("lamp_iron_b", color=iron2, roughness=0.55)
+lamp_cup = cone(0.09, 0.24, 0.22, segs=32, z0=2.30) | smooth(40) | mat("lamp_iron", color=iron, roughness=0.55)
+lamp_globe = sphere(0.30, segs=36, rings=24) | scale(1, 1, 1.08) | move(0, 0, 2.78) | smooth(60)
+  | mat("lamp_glow", color=glow, roughness=0.40, emissive=(1.0, 0.82, 0.48), emissive_strength=0.6)
+lamp_cap = cone(0.26, 0.04, 0.20, segs=32, z0=3.02) | smooth(40) | mat("lamp_iron", color=iron, roughness=0.55)
+lamp_finial = sphere(0.06, segs=20) | move(0, 0, 3.24) | smooth(60) | mat("lamp_iron_b", color=iron2, roughness=0.5)
+
+# --- wooden bench ---
+bx = 1.9
+bench_legs = union([box(0.10, 0.56, 0.46, at=(bx + x, 0, 0.23)) | bevel(all, 0.03, segs=3) for x in [-0.62, 0.62]])
+  | mat("bench_leg", color=iron, roughness=0.6)
+seat = union([box(1.60, 0.15, 0.08, at=(bx, y, 0.50)) | bevel(all, 0.035, segs=4) for y in [-0.22, -0.05, 0.12, 0.29]])
+  | smooth(40) | mat("bench_wood", color=wood, roughness=0.82)
+back = union([box(1.60, 0.08, 0.15, at=(bx, 0.30, z)) | bevel(all, 0.035, segs=4) for z in [0.78, 0.98]])
+  | smooth(40) | mat("bench_wood", color=wood, roughness=0.82)
+back_posts = union([box(0.09, 0.09, 0.66, at=(bx + x, 0.31, 0.76)) | bevel(all, 0.03, segs=3) for x in [-0.62, 0.62]])
+  | mat("bench_leg", color=iron, roughness=0.6)
+arms = union([box(0.10, 0.60, 0.07, at=(bx + x, 0.02, 0.70)) | bevel(all, 0.03, segs=3) for x in [-0.70, 0.70]])
+  | smooth(40) | mat("bench_wood_b", color=woodd, roughness=0.82)
+arm_posts = union([box(0.08, 0.08, 0.20, at=(bx + x, -0.22, 0.58)) | bevel(all, 0.025, segs=3) for x in [-0.70, 0.70]])
+  | mat("bench_leg", color=iron, roughness=0.6)
+
+# --- cute mailbox ---
+mx = 3.4
+mb_post = box(0.12, 0.12, 0.95, at=(mx, 0, 0.475)) | bevel(vertical, 0.03, segs=3) | mat("mailbox_post", color=woodd, roughness=0.84)
+mb_foot = box(0.34, 0.34, 0.08, at=(mx, 0, 0.04)) | bevel(all, 0.03, segs=3) | mat("mailbox_post", color=woodd, roughness=0.84)
+mb_body = extrude2d([(-0.24,0),(0.24,0),(0.24,0.26)] + [(0.24*cos(a*pi/180), 0.26 + 0.24*sin(a*pi/180)) for a in [15,30,45,60,75,90,105,120,135,150,165]] + [(-0.24,0.26)], -0.30, 0.30)
+  | rot(90,0,0) | rot(0,0,90) | move(mx, 0, 0.98) | smooth(40) | mat("mailbox_body", color=red, roughness=0.78)
+mb_door = cyl(0.20, 0.03, segs=32, axis="y", at=(mx, -0.31, 1.20)) | smooth(40) | mat("mailbox_door", color=cream, roughness=0.80)
+mb_flag = box(0.03, 0.05, 0.26, at=(mx + 0.26, -0.12, 1.30)) | bevel(all, 0.012, segs=2) | mat("mailbox_flag_pole", color=cream, roughness=0.8)
+mb_flag2 = box(0.03, 0.20, 0.12, at=(mx + 0.26, -0.02, 1.38)) | bevel(all, 0.012, segs=2) | mat("mailbox_flag", color=(0.95, 0.78, 0.35), roughness=0.8)
